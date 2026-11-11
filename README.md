@@ -4,6 +4,10 @@ A small scheduled bot that teaches one photographer in Singapore to use a Fujifi
 
 Everything it posts is verified: recipe settings are copied from the source page and printed by the app, camera facts and menu names come only from the official manual, photographers are described only from pages the bot opened, every link is checked, and nothing is ever downloaded or re uploaded (photos appear through Telegram's link preview of the original page). Claude writes only the short teaching text, in two or three batched calls a day, and deterministic guardrails check every word of it.
 
+## Architecture
+
+![Architecture of x100bot](docs/architecture.svg)
+
 ## Setup
 
 1. **Telegram bot and token.** Talk to @BotFather, `/newbot`, keep the token. Put it in `.env` as `TELEGRAM_BOT_TOKEN`.
