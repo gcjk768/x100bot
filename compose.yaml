@@ -9,6 +9,7 @@ services:
     pull_policy: build
     image: x100bot:20261206-web
     container_name: x100bot
+    mem_limit: 512m              # a runaway process cannot starve the NAS (2026-12-06)
     restart: unless-stopped
     init: true
     env_file: .env
