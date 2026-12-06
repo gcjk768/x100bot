@@ -185,7 +185,7 @@ class Site:
                             if fields.get(k))
             body = (f'<p class="lede">{esc(settings.get("film_simulation") or "")} · by {esc(r["author"] or "unknown")}</p>'
                     f'{notes}<details><summary>Settings</summary>{sheet(settings)}</details>')
-        return (f'<li class="card {t}"{style}><div class="edge"><time>{when}</time><span>{n:02d}</span></div>'
+        return (f'<li class="card {t}" data-p{style}><div class="edge"><time>{when}</time><span>{n:02d}</span></div>'
                 f'<article><p class="kicker">{TYPE_LABELS.get(t, t)}{" · " + subtitle if subtitle else ""}</p>'
                 f'{"<h2>" + title + "</h2>" if title else ""}{body}</article></li>')
 
