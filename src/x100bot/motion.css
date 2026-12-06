@@ -8,7 +8,8 @@
    2. Scroll: blocks rise, grow and fade in as they enter the viewport, tied to the
       scroll position (same feel as --in on the portfolio).
 
-   Mark blocks with data-p (cards, sections, table wrappers). Mark the top bar with
+   Mark blocks with data-p (cards, sections, table wrappers; the attribute's value
+   is ignored, so do not reuse data-p for app data). Mark the top bar with
    data-mk-nav when it is not the first <header>/<nav> child of <body>. One page must
    never have two elements with the same view-transition-name, or the page change
    is skipped. For a tab switch done in JS on one page, wrap the DOM change:
@@ -16,7 +17,12 @@
 
 @view-transition { navigation: auto; }
 
-body > :is(header, nav):first-child, [data-mk-nav] { view-transition-name: mk-nav; }
+/* Desktop only: a view-transition-name makes the bar a stacking context, and on
+   phones a bar often holds a position:fixed dock or drawer that would then be
+   painted under the page and could not be tapped (seen on three sites, 2026-12-06). */
+@media (min-width: 1100px) {
+  body > :is(header, nav):first-child, [data-mk-nav] { view-transition-name: mk-nav; }
+}
 
 @media (prefers-reduced-motion: no-preference) {
   html { scroll-behavior: smooth; }
@@ -28,7 +34,8 @@ body > :is(header, nav):first-child, [data-mk-nav] { view-transition-name: mk-na
     [data-p] {
       animation: mk-rise linear both;
       animation-timeline: view();
-      animation-range: entry 0% cover 28%;
+      /* ends when the block is fully in view, so the last block of a page can finish */
+      animation-range: entry 0% entry 100%;
     }
   }
 }
