@@ -110,7 +110,7 @@ def entity_of(row) -> tuple[str, str]:
     return "Lessons", note_name(f"{title}")
 
 
-def posted(row, message_id) -> None:
+def posted(row) -> None:
     """A queued slot went out: write or update its note (append-only History), log it, refresh Home."""
     r = root()
     if r is None:
@@ -125,7 +125,7 @@ def posted(row, message_id) -> None:
             old = path.read_text(encoding="utf-8")
             if "## History\n" in old:
                 history = [ln for ln in old.split("## History\n", 1)[1].splitlines() if ln.strip()]
-        history.append(f"- {now:%Y-%m-%d %H:%M} posted as {row['type']} at {row['slot_at']} (message {message_id})")
+        history.append(f"- {now:%Y-%m-%d %H:%M} posted as {row['type']} at {row['slot_at']}")
         facts = json.loads(row["facts_json"] or "{}")
         front = ["---", "tags: [posted]", f"updated: {now:%Y-%m-%d}", f"type: {row['type']}",
                  f"title: {json.dumps(name, ensure_ascii=False)}", f"posted: {now:%Y-%m-%d}"]
@@ -138,7 +138,7 @@ def posted(row, message_id) -> None:
         _write(path, "\n".join(front + ["---"] + body) + "\n")
     except Exception as ex:   # noqa: BLE001
         log.warning("vault note skipped: %s", ex)
-    log_event("📨", f"posted {row['type']}", f"{row['slot_at']} · {name} · message {message_id}", name)
+    log_event("📨", f"posted {row['type']}", f"{row['slot_at']} · {name}", name)
     write_home()
 
 

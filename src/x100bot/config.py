@@ -19,16 +19,6 @@ class ConfigError(Exception):
     pass
 
 
-class TelegramCfg(BaseModel):
-    chat_id: str
-    message_thread_id: int | None = None   # forum topic id inside chat_id; None for a plain channel
-    owner_user_id: int = 0
-    admin_chat_id: str = ""
-    notify_types: list[str] = ["brief", "golden_hour"]
-    preview_above_text: bool = True
-    replace_previous_day: bool = False
-
-
 class ScheduleCfg(BaseModel):
     timezone: str = "Asia/Singapore"
     sources_cron: str
@@ -99,7 +89,6 @@ class WeatherCfg(BaseModel):
 class CallCfg(BaseModel):
     max_turns: int
     timeout_seconds: int
-    max_long_edge_px: int = 2048
 
 
 class ClaudeCfg(BaseModel):
@@ -110,7 +99,6 @@ class ClaudeCfg(BaseModel):
     max_retries: int = 4
     research: CallCfg
     compose: CallCfg
-    critique: CallCfg
     no_tools: list[str]
 
 
@@ -132,57 +120,14 @@ class OpenMeteoLimits(BaseModel):
     max_calls_per_day: int
 
 
-class TelegramLimits(BaseModel):
-    min_gap_seconds: float
-    max_per_minute: int
-    max_retries: int
-    max_retry_after_seconds: float
-    poll_timeout_seconds: int
-
-
 class ClaudeLimits(BaseModel):
     max_scheduled_calls_per_day: int
-    max_critiques_per_day: int
-
-
-class TeacherLimits(BaseModel):
-    max_critiques_per_day: int = 15
-    max_followups_per_day: int = 40
-    max_questions_per_day: int = 20
-    max_series_per_day: int = 3
-    queue_max: int = 20
 
 
 class Limits(BaseModel):
     web: WebLimits
     openmeteo: OpenMeteoLimits
-    telegram: TelegramLimits
     claude: ClaudeLimits
-    teacher: TeacherLimits = TeacherLimits()
-
-
-class TeacherCfg(BaseModel):
-    enabled: bool = True
-    model: str = "sonnet"
-    fallback_model: str = "haiku"
-    level: Literal["beginner", "intermediate", "advanced"] = "intermediate"
-    style: Literal["encouraging", "direct", "socratic"] = "encouraging"
-    default_detail: Literal["full", "quick"] = "full"
-    timeout_seconds: int = 300
-    session_days: int = 30
-    retention_days: int = 180
-    claude_long_edge_px: int = 2048
-    analysis_long_edge_px: int = 1024
-    overlay_long_edge_px: int = 1600
-    max_file_mb: int = 20
-    series_max_images: int = 8
-    album_debounce_seconds: int = 3
-    weekly_report_cron: str = "0 20 * * 0"
-    monthly_best_cron: str = "0 20 1 * *"
-    score_weights: dict[str, float] = {"composition": 0.25, "light": 0.25, "moment": 0.15, "exposure": 0.15,
-                                       "focus": 0.10, "colour": 0.10}
-    measurement_thresholds: dict[str, float] = {"highlights_clipped_pct": 1.0, "shadows_crushed_pct": 2.0, "cast_ab": 6.0,
-                                                "tilt_min_degrees": 0.7, "tilt_min_lines": 4, "blur_laplacian_min": 0}
 
 
 class RepairCfg(BaseModel):
@@ -190,7 +135,6 @@ class RepairCfg(BaseModel):
 
 
 class Settings(BaseModel):
-    telegram: TelegramCfg
     schedule: ScheduleCfg
     location: LocationCfg
     camera: CameraCfg
@@ -201,10 +145,9 @@ class Settings(BaseModel):
     claude: ClaudeCfg
     limits: Limits
     repair: RepairCfg
-    teacher: TeacherCfg = TeacherCfg()
     root: Path = ROOT          # where camera/, library/ and prompts/ live
     data_root: Path | None = None
-    bot_token: str = ""
+    site_port: int = 8799      # the web page; SITE_PORT in .env overrides
 
     @property
     def data_dir(self) -> Path:
@@ -219,16 +162,7 @@ FLOORS = [
     ("limits.web.per_domain_min_gap_seconds", lambda s: s.limits.web.per_domain_min_gap_seconds < 3, "must be at least 3"),
     ("limits.web.max_requests_per_day", lambda s: s.limits.web.max_requests_per_day > 500, "must be at most 500"),
     ("limits.web.max_new_recipe_pages_per_day", lambda s: s.limits.web.max_new_recipe_pages_per_day > 30, "must be at most 30"),
-    ("limits.telegram.min_gap_seconds", lambda s: s.limits.telegram.min_gap_seconds < 1.0, "must be at least 1.0"),
-    ("limits.telegram.max_per_minute", lambda s: s.limits.telegram.max_per_minute > 20, "must be at most 20"),
-    ("limits.claude.max_critiques_per_day", lambda s: s.limits.claude.max_critiques_per_day > 30, "must be at most 30"),
     ("limits.claude.max_scheduled_calls_per_day", lambda s: s.limits.claude.max_scheduled_calls_per_day > 6, "must be at most 6"),
-    ("limits.teacher.max_critiques_per_day", lambda s: s.limits.teacher.max_critiques_per_day > 40, "must be at most 40"),
-    ("limits.teacher.max_followups_per_day", lambda s: s.limits.teacher.max_followups_per_day > 100, "must be at most 100"),
-    ("limits.teacher.max_questions_per_day", lambda s: s.limits.teacher.max_questions_per_day > 60, "must be at most 60"),
-    ("limits.teacher.max_series_per_day", lambda s: s.limits.teacher.max_series_per_day > 10, "must be at most 10"),
-    ("teacher.series_max_images", lambda s: s.teacher.series_max_images > 10, "must be at most 10"),
-    ("limits.teacher.queue_max", lambda s: s.limits.teacher.queue_max > 50, "must be at most 50"),
 ]
 
 
@@ -242,8 +176,6 @@ def check(s: Settings) -> None:
     for hh, t in {**s.schedule.slots, **s.schedule.sunday_overrides}.items():
         if t not in ITEM_TYPES or not re.fullmatch(r"([01]\d|2[0-3])(:[0-5]\d)?", hh):
             raise ConfigError(f"schedule.slots: '{hh}: {t}' is not an HH or HH:MM time and a known item type")
-    if s.telegram.admin_chat_id and s.telegram.admin_chat_id == s.telegram.chat_id:
-        raise ConfigError("telegram.admin_chat_id must not be the channel. Alerts never go to the channel.")
 
 
 def load_env(path: Path) -> None:
@@ -261,13 +193,7 @@ def load(path: str | Path | None = None, env: str | Path | None = None) -> Setti
     path = Path(path) if path else ROOT / "config.yaml"
     load_env(Path(env) if env else path.parent / ".env")
     raw = yaml.safe_load(path.read_text(encoding="utf-8"))
-    # private ids live in .env so the public config.yaml carries none of them
-    for env_key, key, cast in (("TELEGRAM_CHAT_ID", "chat_id", str), ("TELEGRAM_THREAD_ID", "message_thread_id", int),
-                               ("TELEGRAM_ADMIN_CHAT_ID", "admin_chat_id", str),
-                               ("TELEGRAM_OWNER_USER_ID", "owner_user_id", int)):
-        if os.environ.get(env_key):
-            raw["telegram"][key] = cast(os.environ[env_key])
     # in the container config.yaml is mounted at /app, next to camera/, library/ and prompts/
-    s = Settings(**raw, root=path.parent.resolve(), bot_token=os.environ.get("TELEGRAM_BOT_TOKEN", ""))
+    s = Settings(**raw, root=path.parent.resolve(), site_port=int(os.environ.get("SITE_PORT") or 8799))
     check(s)
     return s

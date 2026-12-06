@@ -12,7 +12,7 @@ def report(s) -> str:
     lim = x.lim
     when = lambda ts: datetime.fromtimestamp(ts, lim.tz).strftime("%Y-%m-%d %H:%M") if ts else "never"
     out = [f"Budgets today ({lim.today()}):"]
-    for name in ("web", "openmeteo", "telegram", "claude", "critique"):
+    for name in ("web", "openmeteo", "claude"):
         r, st = lim.rule(name), lim.state(name)
         cap = f"/{r.per_day}" if r.per_day else ""
         out.append(f"  {name:10} {st['day_count']}{cap}")
@@ -30,7 +30,7 @@ def report(s) -> str:
                           "ORDER BY slot_at", (f"{today}%",)).fetchall()
     out.append(f"Queue for {today}: " + ("empty, the plan job has not run" if not rows else ""))
     for r in rows:
-        out.append(f"  {r['slot_at'][-5:]} {r['type']:13} {r['status']:8}" + (f" msg {r['message_id']}" if r["message_id"] else "")
+        out.append(f"  {r['slot_at'][-5:]} {r['type']:13} {r['status']:8}"
                    + ("  fallback" if r["used_fallback"] else ""))
     now = datetime.now(lim.tz)
     for name, t in triggers(s).items():

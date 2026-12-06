@@ -1,11 +1,22 @@
 """One template per item type. The app prints every setting, number, time and link; Claude only fills text fields.
-A line is left out when any value it uses is empty, so None, null or a dangling label never reaches the channel."""
+A line is left out when any value it uses is empty, so None, null or a dangling label never reaches the page."""
 from __future__ import annotations
 
+import html
 import re
 from string import Formatter
 
-from .telegram import MAX_LEN, esc, esc_attr
+MAX_LEN = 4096   # one card stays short enough to read on a phone
+
+
+def esc(value) -> str:
+    """Escape &, < and > in any value from a source or from Claude."""
+    return html.escape(str(value), quote=False)
+
+
+def esc_attr(value) -> str:
+    """For values inside href="...": quotes are escaped too."""
+    return html.escape(str(value), quote=True)
 
 # Card style shared by all of the owner's bots: emoji + <b>TITLE</b> · subtitle header, one block per item with emoji
 # led detail lines, copyable values in <code>, hints in <i>, a divider between groups, short link labels, and
@@ -135,7 +146,6 @@ TEMPLATES: dict[str, list[str]] = {
         "2️⃣ {q2}",
         "3️⃣ {q3}",
         "✂️ {culling_tip}",
-        "<i>Reply /done to log today's assignment.</i>",
         "#review",
     ],
     "weekly_recap": [

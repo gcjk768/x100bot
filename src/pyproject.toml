@@ -3,7 +3,7 @@ name = "x100bot"
 version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = ["pydantic>=2", "pyyaml", "httpx", "apscheduler>=3.10,<4", "astral>=3", "feedparser>=6",
-                "beautifulsoup4", "lxml", "pillow", "tzdata"]
+                "beautifulsoup4", "lxml", "tzdata"]
 
 [project.optional-dependencies]
 dev = ["pytest"]

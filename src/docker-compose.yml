@@ -10,6 +10,8 @@ services:
     restart: unless-stopped
     init: true
     env_file: .env
+    ports:
+      - "8799:8799"   # the web page: today's cards and the recipe library
     environment:
       TZ: Asia/Singapore
       # Obsidian vault: movement log + memory (see README). Host folder from VAULT_HOST_PATH in .env
@@ -17,7 +19,7 @@ services:
     volumes:
       - ./data:/app/data
       - ./config.yaml:/app/config.yaml:ro
-      # Claude Code sessions, so the teacher's follow ups survive a restart
+      # Claude Code's own state
       - ./data/claude_home:/home/app/.claude
       - "${VAULT_HOST_PATH:-./data/vault}:/vault"
     command: x100bot serve

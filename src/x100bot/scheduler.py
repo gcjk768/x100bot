@@ -1,22 +1,20 @@
-"""APScheduler jobs for the container: sources, plan, firmware, the hourly post, and the private chat listener.
-The post job claims its queue row inside a transaction, so an item can never be sent twice, and an item older
-than misfire_grace_minutes is skipped rather than posted late in a burst."""
+"""APScheduler jobs for the container: sources, plan, firmware and the slot publisher, plus the web page.
+Nothing is sent anywhere: the page (x100bot/site.py) reads the queue. The publish job marks each slot posted at
+its time, which is what moves the repeat windows and writes the vault note."""
 from __future__ import annotations
 
 import json
 import logging
 import re
-import threading
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 
 from apscheduler.schedulers.blocking import BlockingScheduler
 from apscheduler.triggers.cron import CronTrigger
 
 from . import vault
-from .db import kv_get, kv_set, tx
+from .db import kv_set, tx
 from .lock import LockBusy, job_lock
 from .ratelimit import LimitError
-from .telegram import RetryTooLong, TelegramError, TelegramUnavailable
 from .web import FetchError
 
 log = logging.getLogger(__name__)
@@ -32,8 +30,6 @@ def triggers(s) -> dict[str, CronTrigger]:
          "plan": CronTrigger.from_crontab(s.schedule.plan_cron, timezone=tz),
          "firmware": CronTrigger.from_crontab(s.schedule.firmware_cron, timezone=tz),
          "post": CronTrigger(hour=hours, minute=minutes, timezone=tz)}
-    if s.telegram.replace_previous_day:
-        t["delete_yesterday"] = CronTrigger(hour=6, minute=55, timezone=tz)
     return t
 
 
@@ -58,7 +54,7 @@ def mark_posted_material(x, row) -> None:
 
 
 def post_slot(s, hour: str, date_str: str | None = None, force: bool = False) -> str:
-    """Claim and send one queued slot. Returns a short status line."""
+    """Claim and publish one queued slot. Returns a short status line."""
     from .cli import Ctx
     x = Ctx(s, "post")
     now = datetime.now(x.lim.tz)
@@ -75,22 +71,10 @@ def post_slot(s, hour: str, date_str: str | None = None, force: bool = False) ->
                 log.warning("%s skipped, %d minutes late", slot_at, (now - slot_time).seconds // 60)
                 return f"{slot_at}: skipped, too late"
             x.conn.execute("UPDATE queue SET status='sending' WHERE id=?", (row["id"],))
-        if not x.tg:
-            x.conn.execute("UPDATE queue SET status='pending' WHERE id=?", (row["id"],))
-            return "TELEGRAM_BOT_TOKEN is not set"
-        try:
-            mid = x.tg.send(s.telegram.chat_id, row["text_html"], silent=not row["notify"], preview_url=row["preview_url"],
-                            above=s.telegram.preview_above_text, topic=True)
-        except (RetryTooLong, TelegramUnavailable, TelegramError, LimitError) as ex:
-            x.conn.execute("UPDATE queue SET status='failed' WHERE id=?", (row["id"],))
-            x.alert("post_failed", f"slot {slot_at} ({row['type']}) failed to post: {ex}")
-            vault.log_event("🔴", "post failed", f"{slot_at} {row['type']}: {ex}")
-            return f"{slot_at}: failed, {ex}"
-        x.conn.execute("UPDATE queue SET status='posted', message_id=?, posted_at=? WHERE id=?",
-                       (mid, x.lim.clock(), row["id"]))
+        x.conn.execute("UPDATE queue SET status='posted', posted_at=? WHERE id=?", (x.lim.clock(), row["id"]))
         mark_posted_material(x, row)
-        vault.posted(row, mid)
-        return f"{slot_at}: posted message {mid} ({row['type']})"
+        vault.posted(row)
+        return f"{slot_at}: published ({row['type']})"
 
 
 def post_job(s) -> None:
@@ -106,20 +90,6 @@ def post_job(s) -> None:
         log.warning("post skipped: %s", ex)
     except Exception:
         log.exception("post job failed")
-
-
-def delete_yesterday(s) -> None:
-    """replace_previous_day: delete yesterday's posts at 06:55 (bots can delete only posts younger than 48 hours)."""
-    from .cli import Ctx
-    x = Ctx(s, "delete")
-    if not x.tg:
-        return
-    y = (datetime.now(x.lim.tz).date() - timedelta(days=1)).isoformat()
-    rows = x.conn.execute("SELECT id, message_id FROM queue WHERE slot_at LIKE ? AND status='posted' AND message_id "
-                          "IS NOT NULL", (f"{y}%",)).fetchall()
-    if rows:
-        x.tg.delete_many(s.telegram.chat_id, [r["message_id"] for r in rows])
-        vault.log_event("🗑", "deleted yesterday's posts", f"{len(rows)} messages")
 
 
 # other jobs -------------------------------------------------------------------------------------------------------
@@ -177,8 +147,8 @@ def firmware_job(s) -> None:
 
 
 def serve(s) -> None:
-    """The container command: all jobs plus the private chat listener, blocking."""
-    from .bot import listen
+    """The container command: all jobs plus the web page, blocking."""
+    from . import site
     sched = BlockingScheduler(timezone=s.schedule.timezone)
     t = triggers(s)
     grace = s.schedule.misfire_grace_minutes * 60
@@ -186,19 +156,8 @@ def serve(s) -> None:
     sched.add_job(plan_job, t["plan"], args=[s], id="plan", misfire_grace_time=3600, **JOB)
     sched.add_job(firmware_job, t["firmware"], args=[s], id="firmware", misfire_grace_time=3600, **JOB)
     sched.add_job(post_job, t["post"], args=[s], id="post", misfire_grace_time=grace, **JOB)
-    if "delete_yesterday" in t:
-        sched.add_job(delete_yesterday, t["delete_yesterday"], args=[s], id="delete_yesterday", misfire_grace_time=600, **JOB)
-    try:
-        from .teacher_queue import add_jobs as add_teacher_jobs
-        add_teacher_jobs(sched, s)
-    except ImportError:
-        pass
-    stop = threading.Event()
-    threading.Thread(target=listen, args=(s, stop), name="bot", daemon=True).start()
+    site.start(s)
     log.info("serving: %s", {k: str(v) for k, v in t.items()})
     vault.migrate()
-    vault.log_event("🚀", "bot started", f"{len(s.schedule.slots)} slots a day")
-    try:
-        sched.start()
-    finally:
-        stop.set()
+    vault.log_event("🚀", "started", f"{len(s.schedule.slots)} slots a day, page on port {s.site_port}")
+    sched.start()

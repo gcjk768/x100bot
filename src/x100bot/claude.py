@@ -1,5 +1,5 @@
 """Subprocess wrapper for `claude -p`: common flags, auth handling, JSON result parsing, usage limit detection.
-Every call goes through the limiter (bucket claude, critique or teacher) and a process wide lock, so there is never
+Every call goes through the limiter (bucket claude) and a process wide lock, so there is never
 more than one Claude call at a time."""
 from __future__ import annotations
 

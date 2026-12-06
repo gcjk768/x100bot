@@ -33,17 +33,17 @@ def test_activity_line_in_year_month_tree(tmp_path, monkeypatch):
 
 def test_posted_writes_entity_note_with_append_only_history_and_home(tmp_path, monkeypatch):
     monkeypatch.setenv("VAULT_DIR", str(tmp_path))
-    vault.posted(row(), 101)
+    vault.posted(row())
     note = tmp_path / "Recipes" / "Kodachrome 64.md"
     text = note.read_text(encoding="utf-8")
     for want in ("type: recipe", 'author: "Ritchie Roesch"', 'film_simulation: "Classic Chrome"', "## Post",
-                 "Classic Chrome & grain weak", "## History", "posted as recipe at 2026-10-02 08:03 (message 101)"):
+                 "Classic Chrome & grain weak", "## History", "posted as recipe at 2026-10-02 08:03"):
         assert want in text, want
     assert "<b>" not in text
-    vault.posted(row(slot_at="2026-10-09 08:03"), 202)
+    vault.posted(row(slot_at="2026-10-09 08:03"))
     history = note.read_text(encoding="utf-8").split("## History\n")[1].splitlines()
-    assert len(history) == 2 and "(message 101)" in history[0] and "(message 202)" in history[1]
-    vault.posted(row(type="composition", facts_json="{}", fields_json=json.dumps({"title": "Leading lines"})), 303)
+    assert len(history) == 2 and "2026-10-02 08:03" in history[0] and "2026-10-09 08:03" in history[1]
+    vault.posted(row(type="composition", facts_json="{}", fields_json=json.dumps({"title": "Leading lines"})))
     assert (tmp_path / "Lessons" / "Leading lines.md").is_file()
     home = (tmp_path / "Home.md").read_text(encoding="utf-8")
     d = today()
@@ -78,20 +78,20 @@ def test_migrate_moves_flat_notes_and_recent_reads_them(tmp_path, monkeypatch):
 def test_off_and_broken_vault_never_raise(tmp_path, monkeypatch):
     monkeypatch.delenv("VAULT_DIR", raising=False)
     vault.log_event("x", "y")
-    vault.posted(row(), 1)
+    vault.posted(row())
     assert vault.recent() == "" and vault.memory_block() == ""
     blocker = tmp_path / "file"
     blocker.write_text("x")
     monkeypatch.setenv("VAULT_DIR", str(blocker))
     vault.log_event("x", "y")
-    vault.posted(row(), 1)
+    vault.posted(row())
     vault.migrate()
     assert vault.recent() == ""
 
 
 def test_memory_reaches_the_compose_brief(tmp_path, monkeypatch, settings, conn, make_limiter):
     monkeypatch.setenv("VAULT_DIR", str(tmp_path))
-    vault.posted(row(), 1)
+    vault.posted(row())
     prompts = []
 
     def fake_run(self, bucket, prompt, stdin, **kw):
@@ -102,4 +102,4 @@ def test_memory_reaches_the_compose_brief(tmp_path, monkeypatch, settings, conn,
     x = SimpleNamespace(s=settings, conn=conn, lim=make_limiter(), alert=lambda k, t: None)
     d = planner.plan_day(x, date(2026, 10, 6), offline=True)
     assert compose.compose_day(x, d) == {}
-    assert vault.MEMORY_HEADER in prompts[0] and "posted recipe · 2026-10-02 08:03 - Kodachrome 64 - message 1 · [[Kodachrome 64]]" in prompts[0]
+    assert vault.MEMORY_HEADER in prompts[0] and "posted recipe · 2026-10-02 08:03 - Kodachrome 64 · [[Kodachrome 64]]" in prompts[0]

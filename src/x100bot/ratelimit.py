@@ -1,7 +1,7 @@
-"""The one gate for every call to a website, Open-Meteo, Telegram and Claude.
+"""The one gate for every call to a website, Open-Meteo and Claude.
 
-Buckets: web (all websites together), web:<domain> (pacing and cooldown per site), openmeteo, telegram,
-claude (scheduled calls) and critique. Each has a minimum gap with jitter, an optional rolling window cap, an
+Buckets: web (all websites together), web:<domain> (pacing and cooldown per site), openmeteo and
+claude (scheduled calls). Each has a minimum gap with jitter, an optional rolling window cap, an
 optional daily cap (days roll over at midnight in the configured timezone) and a cooldown. All state lives in
 SQLite, so a restart never resets a budget. Adapted from pddbot/ratelimit.py.
 """
@@ -57,20 +57,14 @@ class Trip:
 
 
 def rules_from_settings(s, seed: bool = False) -> dict[str, Rule]:
-    w, t, c = s.limits.web, s.limits.telegram, s.limits.claude
+    w, c = s.limits.web, s.limits.claude
     return {
         # the seed is a one time build with its own page budget; normal days use max_requests_per_day
         "web": Rule(per_day=w.max_seed_pages if seed else w.max_requests_per_day),
         "web:*": Rule(gap=(w.per_domain_min_gap_seconds, w.per_domain_max_gap_seconds),
                       cooldown_hours=w.domain_cooldown_hours),
         "openmeteo": Rule(gap=(1.0, 2.0), per_day=s.limits.openmeteo.max_calls_per_day, cooldown_hours=6),
-        "telegram": Rule(gap=(t.min_gap_seconds, t.min_gap_seconds + 0.3), window=(t.max_per_minute, 60.0)),
         "claude": Rule(per_day=c.max_scheduled_calls_per_day),
-        "critique": Rule(per_day=c.max_critiques_per_day),
-        "teacher_critique": Rule(per_day=s.limits.teacher.max_critiques_per_day),
-        "teacher_followup": Rule(per_day=s.limits.teacher.max_followups_per_day),
-        "teacher_question": Rule(per_day=s.limits.teacher.max_questions_per_day),
-        "teacher_series": Rule(per_day=s.limits.teacher.max_series_per_day),
     }
 
 

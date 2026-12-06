@@ -349,7 +349,7 @@ def render_slot(sl: Slot, fields: dict) -> tuple[str, str | None]:
 
 
 def run_plan(s, date: str | None = None, dry_run: bool = False, offline: bool = False) -> list[dict]:
-    """Plan a day, render all 16 messages, and store them in the queue (or print them with --dry-run)."""
+    """Plan a day, render every card, and store them in the queue (or print them with --dry-run)."""
     import sys
     from .cli import Ctx
     from .lock import job_lock
@@ -375,13 +375,13 @@ def run_plan(s, date: str | None = None, dry_run: bool = False, offline: bool = 
             text, preview = render_slot(sl, fields)
             row = {"slot_at": f"{day.isoformat()} {sl.hour}" if ":" in sl.hour else f"{day.isoformat()} {sl.hour}:00", "type": sl.type, "planned_type": sl.planned_type,
                    "ref_type": sl.ref_type, "ref_id": sl.ref_id, "facts": sl.facts, "fields": fields, "text": text,
-                   "preview_url": preview, "notify": sl.type in s.telegram.notify_types, "used_fallback": used_fallback}
+                   "preview_url": preview, "notify": False, "used_fallback": used_fallback}
             out.append(row)
         if dry_run:
             sys.stdout.reconfigure(encoding="utf-8")
             for r in out:
                 flag = f" (planned {r['planned_type']}, no stock)" if r["planned_type"] != r["type"] else ""
-                print(f"===== {r['slot_at']}  {r['type']}{flag}  {'sound' if r['notify'] else 'silent'}  "
+                print(f"===== {r['slot_at']}  {r['type']}{flag}  "
                       f"preview: {r['preview_url'] or 'off'}  {len(r['text'])} chars")
                 print(r["text"])
                 print()

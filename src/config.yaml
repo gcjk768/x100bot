@@ -1,11 +1,3 @@
-telegram:
-  chat_id: "@your_channel_or_numeric_id"    # the learning channel, one item per message. TELEGRAM_CHAT_ID in .env overrides
-  message_thread_id: null                    # forum topic id when posting into a group topic. TELEGRAM_THREAD_ID overrides
-  owner_user_id: 0                           # my Telegram user id. The bot answers nobody else
-  admin_chat_id: ""                          # usually my private chat with the bot, for alerts. Empty means log only
-  notify_types: [brief, golden_hour]         # these post with sound, all other types post silently
-  preview_above_text: true                   # show the link preview image above the text
-  replace_previous_day: false                # true deletes yesterday's posts at 06:55. Bots can only delete posts younger than 48 hours
 schedule:
   timezone: Asia/Singapore
   sources_cron: "0 5 * * *"
@@ -68,7 +60,6 @@ claude:
   max_retries: 4                             # passed as CLAUDE_CODE_MAX_RETRIES
   research: {max_turns: 40, timeout_seconds: 900}
   compose:  {max_turns: 4, timeout_seconds: 600}
-  critique: {max_turns: 4, timeout_seconds: 300, max_long_edge_px: 2048}
   no_tools: [Bash, Edit, Write, Read, Glob, Grep, WebFetch, WebSearch, Agent, NotebookEdit]
 limits:
   web:
@@ -85,43 +76,7 @@ limits:
     user_agent: "x100bot/1.0 (personal learning bot, low volume)"
   openmeteo:
     max_calls_per_day: 6
-  telegram:
-    min_gap_seconds: 1.2
-    max_per_minute: 20
-    max_retries: 5
-    max_retry_after_seconds: 900
-    poll_timeout_seconds: 50
   claude:
     max_scheduled_calls_per_day: 3           # research, compose, one retry
-    max_critiques_per_day: 10
-  teacher:
-    max_critiques_per_day: 15
-    max_followups_per_day: 40
-    max_questions_per_day: 20
-    max_series_per_day: 3
-    queue_max: 20
-teacher:
-  enabled: true
-  model: sonnet                      # set opus for deeper critiques if my plan allows
-  fallback_model: haiku
-  level: intermediate
-  style: encouraging                 # encouraging, direct or socratic
-  default_detail: full               # full or quick
-  timeout_seconds: 300
-  session_days: 30
-  retention_days: 180                # originals and folders older than this are deleted
-  claude_long_edge_px: 2048
-  analysis_long_edge_px: 1024
-  overlay_long_edge_px: 1600
-  max_file_mb: 20
-  series_max_images: 8
-  album_debounce_seconds: 3
-  weekly_report_cron: "0 20 * * 0"
-  monthly_best_cron: "0 20 1 * *"
-  score_weights: {composition: 0.25, light: 0.25, moment: 0.15, exposure: 0.15, focus: 0.10, colour: 0.10}
-  # calibrated 2026-10-02 on the owner's first three photos: sharp subjects measured 1600 to 2500, out of focus sky cells 21 to 32,
-  # so 100 flags a frame whose sharpest area is still soft. tilt lines on real street scenes spread 6 to 7 degrees, so the
-  # confidence rule (spread under 2.5 for medium) keeps busy frames from being called tilted.
-  measurement_thresholds: {highlights_clipped_pct: 1.0, shadows_crushed_pct: 2.0, cast_ab: 6.0, tilt_min_degrees: 0.7, tilt_min_lines: 4, blur_laplacian_min: 100}
 repair:
   enabled: false

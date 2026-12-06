@@ -7,11 +7,13 @@ services:
         UID: 1000
     # Dockge Update then rebuilds from the code on disk (src is the GitHub tarball of the deployed commit)
     pull_policy: build
-    image: x100bot:bf25f4a
+    image: x100bot:20261206-web
     container_name: x100bot
     restart: unless-stopped
     init: true
     env_file: .env
+    ports:
+      - "8799:8799"   # the web page: today's cards and the recipe library
     environment:
       PATH: "/fb:/home/app/.local/bin:/usr/local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
       PLAYWRIGHT_WS_URL: ws://playwright:3000/
@@ -20,7 +22,7 @@ services:
       - /volume1/docker/claude-fallback:/fb:ro   # claude -p fallback wrapper (API key -> subscription); /fb is first on PATH
       - ./data:/app/data
       - ./config.yaml:/app/config.yaml:ro
-      # Claude Code sessions, so the teacher follow ups survive a restart
+      # Claude Code's own state
       - ./data/claude_home:/home/app/.claude
       # Obsidian vault: movement log + memory (VAULT_DIR=/vault in .env)
       - /volume1/<USER>/Obsidian/x100bot:/vault

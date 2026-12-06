@@ -85,24 +85,11 @@ def test_state_survives_a_restart(make_limiter, conn, tmp_path):
         lim2.acquire("web:a.com")
 
 
-def test_telegram_gap_and_rolling_window(make_limiter, clock):
-    lim = make_limiter()
-    t0 = clock.t
-    stamps = []
-    for _ in range(25):
-        lim.report(lim.acquire("telegram"), "ok")
-        stamps.append(clock.t)
-    assert all(b - a >= 1.2 for a, b in zip(stamps, stamps[1:]))
-    for s in stamps:   # never more than 20 in any 60 s window
-        assert sum(1 for x in stamps if s <= x < s + 60) <= 20
-    assert clock.t - t0 >= 60
-
-
 def test_throttled_is_not_a_failure(make_limiter):
     lim = make_limiter()
     for _ in range(5):
-        assert lim.report(lim.acquire("telegram"), "throttled", reason="retry_after 3") is None
-    assert lim.state("telegram")["consecutive_failures"] == 0
+        assert lim.report(lim.acquire("openmeteo"), "throttled", reason="retry_after 3") is None
+    assert lim.state("openmeteo")["consecutive_failures"] == 0
 
 
 def test_claude_budgets(make_limiter):
@@ -111,10 +98,6 @@ def test_claude_budgets(make_limiter):
         lim.report(lim.acquire("claude"), "ok")
     with pytest.raises(BudgetExhausted):
         lim.acquire("claude")
-    for _ in range(10):
-        lim.report(lim.acquire("critique"), "ok")
-    with pytest.raises(BudgetExhausted):
-        lim.acquire("critique")
 
 
 def test_requests_log_never_keeps_query_strings(make_limiter):
@@ -125,8 +108,7 @@ def test_requests_log_never_keeps_query_strings(make_limiter):
 
 @pytest.mark.parametrize("key,value", [
     ("limits.web.per_domain_min_gap_seconds", 2.9), ("limits.web.max_requests_per_day", 501),
-    ("limits.web.max_new_recipe_pages_per_day", 31), ("limits.telegram.min_gap_seconds", 0.9),
-    ("limits.telegram.max_per_minute", 21), ("limits.claude.max_critiques_per_day", 31),
+    ("limits.web.max_new_recipe_pages_per_day", 31), 
     ("limits.claude.max_scheduled_calls_per_day", 7)])
 def test_safety_floors_refuse_looser_values(settings, key, value):
     obj = settings
