@@ -155,5 +155,6 @@ def test_unknown_paths_are_404_and_the_page_never_writes(served, settings):
         assert get(served + path)[0] == 404
     assert get(served + "/healthz") == (200, "ok")
     assert get(served + "/site.css")[0] == 200
+    assert get(served + "/motion.css")[0] == 200
     with pytest.raises(Exception):
         site.Site(settings).conn().execute("DELETE FROM recipes")

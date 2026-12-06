@@ -19,6 +19,7 @@ from .render import DIVIDER, esc, esc_attr, recipe_values
 
 log = logging.getLogger(__name__)
 CSS = Path(__file__).with_name("site.css")
+MOTION = Path(__file__).with_name("motion.css")   # the shared motion kit, copied in unchanged
 FONTS = ("https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;700&family=DM+Mono:wght@400;500"
          "&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,600;1,6..72,400&display=swap")
 
@@ -101,7 +102,7 @@ def meter(value: str, lo: int, hi: int) -> str:
     return f'<i class="meter" style="--p:{min(100, max(0, p)):.0f}%;--z:{zero:.0f}%" aria-hidden="true"></i>'
 
 
-def sheet(settings: dict) -> str:
+def sheet(settings: dict, attrs: str = "") -> str:
     """The settings as a data sheet, printed by the app from the stored recipe, never from Claude's text."""
     v = recipe_values(settings)
     rows = []
@@ -110,7 +111,7 @@ def sheet(settings: dict) -> str:
             continue
         rows.append(f'<div class="row"><dt>{label}</dt><dd><code>{esc(v[key])}</code>'
                     f'{meter(str(v[key]), *rng) if rng else ""}</dd></div>')
-    return f'<dl class="sheet">{"".join(rows)}</dl>'
+    return f'<dl class="sheet"{attrs}>{"".join(rows)}</dl>'
 
 
 def recipe_settings(r) -> dict:
@@ -124,11 +125,11 @@ def page(title: str, body: str, nav: str = "") -> str:
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{esc(title)}</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="{FONTS}"><link rel="stylesheet" href="/site.css">
+<link rel="stylesheet" href="{FONTS}"><link rel="stylesheet" href="/site.css"><link rel="stylesheet" href="/motion.css">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2317150f'/%3E%3Ccircle cx='16' cy='16' r='8' fill='none' stroke='%23f3efe6' stroke-width='3'/%3E%3Crect x='22' y='5' width='6' height='4' fill='%23c4502f'/%3E%3C/svg%3E">
 </head><body>
 <a class="skip" href="#main">Skip to content</a>
-<header class="mast"><a class="brand" href="/"><b>X100VI</b> <span>recipe book</span></a><nav aria-label="Sections">{tabs}</nav></header>
+<header class="mast" data-mk-nav><a class="brand" href="/"><b>X100VI</b> <span>recipe book</span></a><nav aria-label="Sections">{tabs}</nav></header>
 <main id="main">{body}</main>
 <footer><p>Recipes are copied from their source pages and printed as stored. Follow each link for the author's notes and sample photos.</p></footer>
 </body></html>"""
@@ -167,7 +168,7 @@ class Site:
         alerts = c.execute("SELECT value FROM kv WHERE key LIKE ? AND length(value) > 1", (f"alert:%:{iso}",)).fetchall()
         notes = "".join(f"<li>{esc(a['value'])}</li>" for a in alerts)
         return head + f'<ol class="feed">{"".join(cards)}</ol>' + (
-            f'<aside class="notes"><h2>Notes from the bot</h2><ul>{notes}</ul></aside>' if notes else "")
+            f'<aside class="notes" data-p><h2>Notes from the bot</h2><ul>{notes}</ul></aside>' if notes else "")
 
     def card(self, row, recipes: dict, n: int) -> str:
         t, when = row["type"], row["slot_at"][-5:]
@@ -195,7 +196,7 @@ class Site:
         for r in rows:
             sim = recipe_settings(r).get("film_simulation") or r["film_simulation"] or "Other"
             sims[sim] = sims.get(sim, 0) + 1
-            tiles.append(f'<li data-sim="{esc_attr(sim)}" data-q="{esc_attr((r["name"] + " " + sim).lower())}" '
+            tiles.append(f'<li data-p data-sim="{esc_attr(sim)}" data-q="{esc_attr((r["name"] + " " + sim).lower())}" '
                          f'style="--sim:{sim_colour(sim)}"><a href="/recipe/{r["id"]}"><b>{esc(r["name"])}</b>'
                          f'<span>{esc(sim)}</span></a></li>')
         chips = "".join(f'<button type="button" data-sim="{esc_attr(sim)}" aria-pressed="false" style="--sim:{sim_colour(sim)}">'
@@ -238,7 +239,7 @@ for(const x of chips)x.setAttribute('aria-pressed',x.dataset.sim===sim);apply()}
 <p class="lede">{esc(settings.get("film_simulation") or "")} · by {esc(r["author"] or "unknown")} · {esc(r["compat_label"] or "")}</p>
 {notes}{adapted}
 <h2>Dial it in</h2>
-{sheet(settings)}
+{sheet(settings, " data-p")}
 <p class="aside">Save it: IMAGE QUALITY SETTING, EDIT/SAVE CUSTOM SETTING, then choose a CUSTOM slot.</p>
 {source}
 {f'<p class="seen">Featured on {days}</p>' if days else ""}
@@ -248,8 +249,8 @@ for(const x of chips)x.setAttribute('aria-pressed',x.dataset.sim===sim);apply()}
     def route(self, target: str) -> tuple[int, str, str]:
         """(status, content type, body) for a GET."""
         u = urlsplit(target)
-        if u.path == "/site.css":
-            return 200, "text/css; charset=utf-8", CSS.read_text(encoding="utf-8")
+        if u.path in ("/site.css", "/motion.css"):
+            return 200, "text/css; charset=utf-8", (CSS if u.path == "/site.css" else MOTION).read_text(encoding="utf-8")
         if u.path == "/healthz":
             return 200, "text/plain; charset=utf-8", "ok"
         html_type = "text/html; charset=utf-8"
