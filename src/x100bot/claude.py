@@ -92,13 +92,15 @@ class Claude:
             env.pop("ANTHROPIC_API_KEY", None)   # the oauth token must win
         return env
 
-    def argv(self, prompt: str, *, schema: Path, model: str, system_file: Path | None = None,
+    def argv(self, prompt: str, *, schema: Path, model: str, system_file: Path | None = None, tools: str = "",
              allowed_tools: str | None = None, disallowed_tools: str | None = None, max_turns: int = 4,
              resume: str | None = None, persist_session: bool = False, extra: list[str] | None = None) -> list[str]:
-        # --json-schema takes the schema text itself, not a file path
+        # --json-schema takes the schema text itself, not a file path.
+        # --tools is the whole list of tools the call has; "" is none. --allowedTools only lets a tool run without
+        # asking, and --disallowedTools lets through every tool it does not name (Glob and Grep, found 2027-01-01).
         a = [self.binary(), "-p", prompt, "--output-format", "json", "--json-schema",
              Path(schema).read_text(encoding="utf-8"),
-             "--permission-mode", "dontAsk", "--permission-prompts", "none", "--strict-mcp-config",
+             "--permission-mode", "dontAsk", "--permission-prompts", "none", "--strict-mcp-config", "--tools", tools,
              "--model", model, "--fallback-model", self.cfg.fallback_model, "--max-turns", str(max_turns)]
         if not persist_session:
             a.append("--no-session-persistence")

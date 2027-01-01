@@ -47,6 +47,17 @@ def test_success_result_is_parsed(claude):
     assert argv[argv.index("--model") + 1] == "sonnet" and argv[argv.index("--fallback-model") + 1] == "haiku"
 
 
+def test_a_call_has_only_the_tools_it_names(claude):
+    """An allow-list. The deny-list (--disallowedTools) let through every tool it did not name."""
+    claude.script = [ok_result({}), ok_result({})]
+    kw = dict(schema=ROOT / "prompts/compose_schema.json", timeout=10)
+    claude.run("claude", "brief", {}, **kw)
+    claude.run("claude", "brief", {}, tools="WebSearch,WebFetch", **kw)
+    plain, web = claude.calls
+    assert plain[plain.index("--tools") + 1] == ""
+    assert web[web.index("--tools") + 1] == "WebSearch,WebFetch"
+
+
 def test_session_limit_is_detected_with_reset_time(claude):
     claude.script = [FakeProc(json.dumps({"type": "result", "subtype": "success", "is_error": True,
                                           "result": "You've hit your session limit · resets 3:45pm"}))]

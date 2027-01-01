@@ -111,8 +111,9 @@ def run_research(x) -> dict | None:
                                 schema=root / "prompts" / "research_schema.json",
                                 timeout=s.claude.research.timeout_seconds,
                                 system_file=root / "prompts" / "research_system.md",
-                                allowed_tools="WebSearch,WebFetch",
-                                disallowed_tools="Bash,Edit,Write,Read,Agent,NotebookEdit",
+                                # Nothing calls run_research today (2027-01-01). Before wiring it back: with
+                                # auth apikey the call runs in bare mode, and bare mode has no web search tool.
+                                tools="WebSearch,WebFetch", allowed_tools="WebSearch,WebFetch",
                                 max_turns=s.claude.research.max_turns)
     if res is None:
         return {"status": "fallback"}
