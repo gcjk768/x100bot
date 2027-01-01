@@ -81,9 +81,14 @@ def refresh_feeds(x) -> dict:
                 continue
             html = (f'<meta property="og:title" content="{escape(e.title)}">'
                     f'<a rel="author">{escape(e.get("author", ""))}</a><div class="entry-content">{body}</div>')
-            for r in recipes.from_page(html, e.link, "X-Trans V", facts_file):
+            # the feed says nothing about the sensor: a recipe is taken here only when its own title or caption
+            # names an X-Trans V or IV camera (a post for a newer body was once a step from "Made for X-Trans V")
+            found = recipes.from_page(html, e.link, None, facts_file)
+            for r in found:
                 stored += bool(recipes.store(x.conn, r, x.lim.clock()))
-            kv_set(x.conn, f"parsed:{e.link}", e.link)
+            # as in refresh_recipes: a reject stays open, so the index crawl still reads its page
+            if found and not any(r.errors for r in found):
+                kv_set(x.conn, f"parsed:{e.link}", e.link)
     return {"feed_recipes": stored}
 
 

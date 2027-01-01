@@ -90,21 +90,26 @@ class Picker:
         self.used.setdefault(kind, set()).add(rid)
 
     def recipe(self, label: str):
-        rows = self.conn.execute(
-            "SELECT * FROM recipes WHERE last_posted_at IS NULL OR last_posted_at<?",
-            (self._cutoff(self.s.library.recipe_repeat_days),)).fetchall()
-        rows = [r for r in rows if r["id"] not in self.used.get("recipe", set())]
+        rows = [r for r in self.conn.execute("SELECT * FROM recipes").fetchall()
+                if r["id"] not in self.used.get("recipe", set())]
         fit = TAG_FIT.get(label, set())
 
         def score(r):
             tags = set(json.loads(r["light_tags_json"] or '["any"]'))
             return (0 if tags & fit else 1 if "any" in tags else 2,
                     0 if r["sensor"] == "X-Trans V" else 1, r["last_posted_at"] or 0, r["id"])
-        rows.sort(key=score)
         # night and golden hour slots need a matching tag; untagged recipes count as any
         if label in ("golden_hour", "night"):
             rows = [r for r in rows if score(r)[0] < 2]
-        pick = next((r for r in rows if r["film_simulation"] != self.last_sim), None)
+        cutoff = self._cutoff(self.s.library.recipe_repeat_days)
+        fresh = sorted((r for r in rows if (r["last_posted_at"] or 0) < cutoff), key=score)
+        pick = next((r for r in fresh if r["film_simulation"] != self.last_sim), None)
+        if pick is None and rows:
+            # every recipe is still inside recipe_repeat_days (slots a day x the window is more than the library
+            # holds): the one shown longest ago beats a filler tip. A recipe tagged for other light comes last and
+            # the film simulation still alternates when it can. No sensor preference here: it would starve X-Trans IV.
+            pick = min(rows, key=lambda r: (score(r)[0] == 2, r["film_simulation"] == self.last_sim,
+                                            r["last_posted_at"] or 0, r["id"]))
         if pick:
             self._take("recipe", pick["id"])
             self.last_sim = pick["film_simulation"]
@@ -298,6 +303,7 @@ def plan_day(x, day: Date, offline: bool = False, weather_data: dict | None = No
                                   (monday.isoformat(), day.isoformat())).fetchone()[0]
             sl.facts.update({"done_count": done, "next_theme": next_week["theme"]})
         # no verified material: the slot becomes a type that needs none, never a repeat inside its window
+        # (a recipe slot gets here only when the library has no recipe left for it, see Picker.recipe)
         if sl.type in SUBSTITUTE and sl.ref_type is None:
             sl.type = SUBSTITUTE[sl.type]
             sl.facts["topic"] = pk.learning_topic(prefer="choosing a recipe for the light" if t == "recipe" else None)

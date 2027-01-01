@@ -142,6 +142,74 @@ def test_older_layout_x_trans_iv_recipe_is_adapted():
     assert r.settings["color_chrome_fx_blue"] == "STRONG" and r.adapted["color_chrome_fx_blue"] == "WEAK"
 
 
-def test_per_sensor_value_takes_the_x_trans_v_one():
-    s, _ = recipes.normalise({"Color Chrome FX Blue": "Strong (X-Trans IV), Weak (X-Trans V)"})
-    assert s["color_chrome_fx_blue"] == "WEAK"
+@pytest.mark.parametrize("value,expected", [
+    ("Strong (X-Trans IV), Weak (X-Trans V)", "WEAK"), ("Strong (X-Trans IV); Weak (X-Trans V)", "WEAK"),
+    ("Off (X-Trans V); Weak (X-Trans IV)", "OFF"), ("Strong — Weak for X-Trans V", "WEAK"),
+    ("Off — N/A for X-T3/X-T30", "OFF"), ("Strong — Weak for X100VI", "WEAK"), ("Off — Weak for X-T5/X-H2", "WEAK"),
+    ("Weak — Strong for X-Trans IV", "WEAK")])
+def test_per_sensor_value_takes_the_x_trans_v_one(value, expected):
+    s, _ = recipes.normalise({"Color Chrome FX Blue": value})
+    assert s["color_chrome_fx_blue"] == expected
+
+
+# wording on real Fuji X Weekly pages that used to reject the whole recipe (page cache, 2027-01-01) ---------------
+
+def raw(drop=(), **changes):
+    """A valid settings block under the page's own labels, with some lines dropped or replaced."""
+    base = {"Film Simulation": "Classic Chrome", "Grain Effect": "Weak, Small", "Color Chrome Effect": "Strong",
+            "Color Chrome FX Blue": "Strong", "White Balance": "Daylight, +2 Red & -4 Blue", "Dynamic Range": "DR400",
+            "Highlight": "-1", "Shadow": "+1", "Color": "+2", "Sharpness": "-2", "High ISO NR": "-4", "Clarity": "0",
+            "ISO": "Auto, up to ISO 6400", "Exposure Compensation": "+1/3"}
+    return {**{k: v for k, v in base.items() if k not in drop}, **changes}
+
+
+def built(settings, sensor="X-Trans V"):
+    return recipes.build("T", "A", "https://fujixweekly.com/t/", sensor, settings, FACTS)
+
+
+@pytest.mark.parametrize("line", [{"Dynamic Range": "D-Range Priority (DR-P) Auto"}, {"D-Range Priority": "DR-P Auto"},
+                                  {"Dynamic Range": "DR-P Strong"}, {"D-Range Priority": "Weak"}])
+def test_d_range_priority_wordings(line):
+    r = built(raw(drop=("Dynamic Range", "Highlight", "Shadow"), **line))
+    assert r.errors == [] and "dynamic_range" not in r.settings
+    assert r.settings["d_range_priority"] == list(line.values())[0].split()[-1].upper()
+
+
+@pytest.mark.parametrize("label", ["Sharpeness", "Sharpening"])
+def test_sharpness_under_another_spelling(label):
+    r = built(raw(drop=("Sharpness",), **{label: "-3"}))
+    assert r.errors == [] and r.settings["sharpness"] == -3
+
+
+def test_exposure_compensation_is_optional():
+    assert built(raw(drop=("Exposure Compensation",))).errors == []
+
+
+def test_notes_for_older_cameras_are_dropped():
+    s, errs = recipes.normalise({"Grain Effect": "Weak, Small — Weak for X-T3/X-T30", "Clarity": "0 — N/A for X-T3/X-T30"})
+    assert (s["grain_roughness"], s["grain_size"], s["clarity"], errs) == ("WEAK", "SMALL", 0, [])
+
+
+@pytest.mark.parametrize("line", ["Strong — Weak for X-Trans V", "Strong (X-Trans IV), Weak (X-Trans V)",
+                                  "Weak — Strong for X-Trans IV", "Weak — Strong for X100V"])
+def test_a_page_with_its_own_x_trans_v_value_is_not_adapted_again(line):
+    r = built(raw(**{"Color Chrome FX Blue": line}), sensor="X-Trans IV")
+    assert r.errors == [] and r.settings["color_chrome_fx_blue"] == "WEAK" and r.adapted is None
+
+
+@pytest.mark.parametrize("line", ["Strong", "Strong — N/A for X-T3/X-T30"])
+def test_a_note_for_older_cameras_does_not_stop_the_adaptation(line):
+    r = built(raw(**{"Color Chrome FX Blue": line}), sensor="X-Trans IV")
+    assert r.errors == [] and r.settings["color_chrome_fx_blue"] == "STRONG" and r.adapted["color_chrome_fx_blue"] == "WEAK"
+
+
+def test_grain_written_with_a_slash():
+    """Astia Azure (2026-11-09) gives 'Grain Effect: Weak/Small'; the whole recipe was rejected for it."""
+    s, errs = recipes.normalise({"Grain Effect": "Weak/Small"})
+    assert (s["grain_roughness"], s["grain_size"], errs) == ("WEAK", "SMALL", [])
+
+
+@pytest.mark.parametrize("value", ["—2", "–2", "a5", "N/A"])
+def test_an_unreadable_number_rejects_the_recipe_and_never_raises(value):
+    r = built(raw(Highlight=value))   # an exception here would stop the whole index crawl at this page
+    assert any(e.startswith("highlight: cannot read") for e in r.errors)

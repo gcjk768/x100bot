@@ -47,6 +47,7 @@ TEMPLATES: dict[str, list[str]] = {
         "🎨 Color <code>{color}</code> · Sharpness <code>{sharpness}</code> · Clarity <code>{clarity}</code> · NR <code>{nr}</code>",
         "🎨 Sharpness <code>{sharpness_only}</code> · Clarity <code>{clarity}</code> · NR <code>{nr}</code>",
         "📷 ISO <code>{iso}</code> · Exposure <code>{exposure}</code>",
+        "📷 ISO <code>{iso}</code>{no_exposure}",
         DIVIDER,
         "✨ Best for: {best_for}",
         "💡 Why it works: {why}",

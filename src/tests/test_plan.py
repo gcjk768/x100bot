@@ -101,6 +101,43 @@ def test_no_recipe_within_repeat_days(ctx):
     assert len(set(names)) == 5
 
 
+SIX_SIMS = ["REALA ACE", "CLASSIC CHROME", "ACROS", "CLASSIC Neg.", "PROVIA/STANDARD", "Velvia/VIVID"]
+
+
+def test_recipe_slots_reuse_the_one_shown_longest_ago_when_all_are_inside_the_window(ctx):
+    # the live library (181 recipes, 20 recipe slots a day, 14 day window) ran dry 6 days in every 15
+    yesterday = datetime(2026, 10, 4, 12, tzinfo=SGT).timestamp()
+    for i, sim in enumerate(SIX_SIMS):
+        add_recipe(ctx.conn, f"r{i}", sim, posted=yesterday - i * 86400)
+    d = plan(ctx)
+    assert [sl.facts["recipe_name"] for sl in recipe_slots(d)] == ["r5", "r4", "r3", "r2", "r1"]
+    assert not any(sl.planned_type == "recipe" and sl.type != "recipe" for sl in d.slots)
+    assert not any("recipe" in text for kind, text in ctx.alerts if kind == "stock_low")
+
+
+def test_reuse_keeps_the_light_rule_for_golden_hour_and_night(ctx):
+    yesterday = datetime(2026, 10, 4, 12, tzinfo=SGT).timestamp()
+    for i, sim in enumerate(SIX_SIMS):
+        add_recipe(ctx.conn, f"day{i}", sim, tags=("sunny", "overcast"), posted=yesterday - i)
+    by_hour = {sl.hour: sl.type for sl in plan(ctx).slots}
+    assert [by_hour[h] for h in ("08", "11", "15")] == ["recipe"] * 3
+    assert by_hour["18"] == by_hour["20"] == "learning_tip"   # three daylight recipes are left, none suits the slot
+
+
+def test_reuse_puts_a_recipe_for_other_light_last(ctx):
+    yesterday = datetime(2026, 10, 4, 12, tzinfo=SGT).timestamp()
+    add_recipe(ctx.conn, "dusk", "REALA ACE", tags=("night",), posted=yesterday - 5 * 86400)
+    add_recipe(ctx.conn, "all", "CLASSIC CHROME", posted=yesterday)
+    names = [sl.facts["recipe_name"] for sl in recipe_slots(plan(ctx))]
+    assert names[:2] == ["all", "dusk"]   # the older one is for night: the morning slot takes the other first
+
+
+def test_one_film_simulation_in_the_library_still_fills_the_recipe_slots(ctx):
+    for i in range(6):   # alternating film simulations is a preference; a recipe still beats a filler tip
+        add_recipe(ctx.conn, f"reala{i}", "REALA ACE", tags=("any", "golden_hour", "night"))
+    assert len(recipe_slots(plan(ctx))) == 5
+
+
 def test_never_the_same_film_simulation_twice_in_a_row(ctx):
     for i in range(6):
         add_recipe(ctx.conn, f"reala{i}", "REALA ACE", tags=("any", "golden_hour", "night"))
@@ -211,6 +248,14 @@ def test_one_message_per_item_with_its_own_preview(ctx):
 def test_render_drops_empty_lines_and_escapes():
     text = render.render("learning_tip", {"topic": "a & b", "title": "<script>", "body": None, "action": ""})
     assert text == "📚 <b>LEARN</b> · a &amp; b\n\n📚 <b>&lt;script&gt;</b>\n#learn"
+
+
+def test_recipe_card_keeps_iso_when_the_source_gives_no_exposure():
+    s = settings_for("CLASSIC CHROME")
+    del s["exposure_compensation"]
+    text = render.render("recipe", {"light_label": "today's light", "recipe_name": "N", "author": "A",
+                                    "compat_label": "Made for X-Trans V", **render.recipe_values(s)})
+    assert "ISO <code>Auto, up to ISO 6400</code>" in text and "Exposure" not in text
 
 
 def test_recipe_lines_print_settings_exactly(ctx):

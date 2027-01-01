@@ -13,6 +13,8 @@ from pathlib import Path
 
 import yaml
 
+from .parsers import fujixweekly as fxw
+
 log = logging.getLogger(__name__)
 LIGHT_TAGS = ("sunny", "overcast", "rain", "golden_hour", "night", "indoor", "any")
 # Fuji X Weekly, X-Trans V recipes page: for X-Trans IV recipes that use these, reduce Color Chrome FX Blue by one
@@ -51,10 +53,25 @@ def film_simulation(text: str) -> str | None:
     return None
 
 
+DRP = re.compile(r"(?:DR-?P|D-?Range Priority)\W*(?:DR-?P\W*)?(\w+)", re.I)   # 'D-Range Priority (DR-P) Auto' -> Auto
+
+
 def _for_x_trans_v(v: str) -> str:
-    """'Strong (X-Trans IV), Weak (X-Trans V)' -> 'Weak'. Values without per sensor labels are unchanged."""
-    m = re.search(r"([^,()]+?)\s*\(X-Trans V\)", v)
-    return m.group(1).strip() if m else v
+    """The X100VI's value where a page gives one per sensor or camera: 'Strong (X-Trans IV), Weak (X-Trans V)' and
+    'Strong — Weak for X-Trans V' -> 'Weak', '0 — N/A for X-T3/X-T30' -> '0'. Other values are unchanged."""
+    m = re.search(r"([^,;()]+?)\s*\(X-Trans V\)", v)
+    if m:
+        return m.group(1).strip()
+    m = re.fullmatch(r"(.+?)\s+[—–]\s+(.+?)\s+for\s+(.+)", v)
+    if m:   # 'A — B for <cameras>': B when they are X-Trans V cameras (X100VI, X-T5, ...), A for anyone else's note
+        return m.group(2) if fxw.sensor_from_text(m.group(3)) == "X-Trans V" else m.group(1)
+    return v
+
+
+def _label(k: str) -> str:
+    """A page label as the lookup key: the note in brackets dropped, 'Sharpening' and 'Sharpeness' -> 'sharpness'."""
+    k = re.sub(r"\s*\(.*?\)", "", k).strip().lower()
+    return "sharpness" if k.startswith("sharp") else k
 
 
 def _level(v: str | None) -> str | None:
@@ -64,7 +81,7 @@ def _level(v: str | None) -> str | None:
 def _num(v: str | None) -> float | None:
     if v is None:
         return None
-    m = re.fullmatch(r"\s*([+-−]?\s*\d+(?:\.\d+)?)\s*(?:\(.*\))?\s*", v)
+    m = re.fullmatch(r"\s*([+\-−]?\s*\d+(?:\.\d+)?)\s*(?:\(.*\))?\s*", v)   # "+-−" unescaped was a range: '—2' raised
     if not m:
         return None
     n = float(m.group(1).replace("−", "-").replace(" ", ""))
@@ -108,13 +125,13 @@ class Recipe:
 
 def normalise(raw: dict[str, str]) -> tuple[dict, list[str]]:
     """Map the source's labels and wording to the manual's names. Numbers are kept exactly as written."""
-    by = {re.sub(r"\s*\(.*?\)", "", k).strip().lower(): _for_x_trans_v(v) for k, v in raw.items()}
+    by = {_label(k): _for_x_trans_v(v) for k, v in raw.items()}
     s: dict = {"raw": raw}
     errs: list[str] = []
     if "film simulation" in by:
         s["film_simulation"] = film_simulation(by["film simulation"])
     if "grain effect" in by:
-        parts = [p.strip() for p in by["grain effect"].split(",")]
+        parts = [p.strip() for p in re.split(r"[,/]", by["grain effect"])]   # 'Weak, Small' and 'Weak/Small'
         s["grain_roughness"] = _level(parts[0])
         s["grain_size"] = _level(parts[1]) if len(parts) > 1 else None
     s["color_chrome_effect"] = _level(by.get("color chrome effect"))
@@ -137,19 +154,20 @@ def normalise(raw: dict[str, str]) -> tuple[dict, list[str]]:
         s["wb_blue"] = int(blue.group(1)) if blue else None
     dr = by.get("dynamic range")
     if dr:
-        m = re.search(r"DR-?P\s*(\w+)|D-?Range Priority\s*(\w+)", dr, re.I)
+        m = DRP.search(dr)
         if m:
-            s["d_range_priority"] = _level(m.group(1) or m.group(2))
+            s["d_range_priority"] = _level(m.group(1))
         elif re.search(r"auto", dr, re.I):
             s["dynamic_range"] = "AUTO"
         elif re.search(r"(\d{3})", dr):
             s["dynamic_range"] = re.search(r"(\d{3})", dr).group(1) + "%"
-    if "d-range priority" in by or "d range priority" in by:
-        s["d_range_priority"] = _level(by.get("d-range priority") or by.get("d range priority"))
+    drp = by.get("d-range priority") or by.get("d range priority")
+    if drp:
+        m = DRP.search(drp)   # 'DR-P Auto' under its own label
+        s["d_range_priority"] = _level(m.group(1) if m else drp)
     for key, label in (("highlight", "highlight"), ("shadow", "shadow"), ("color", "color"),
                        ("sharpness", "sharpness"), ("high_iso_nr", "high iso nr"), ("clarity", "clarity")):
-        v = by.get(label) or (by.get("noise reduction") if key == "high_iso_nr" else None) \
-            or (by.get("sharpening") if key == "sharpness" else None)
+        v = by.get(label) or (by.get("noise reduction") if key == "high_iso_nr" else None)
         if v is not None:
             s[key] = _num(v)
             if s[key] is None:
@@ -171,8 +189,9 @@ def validate(s: dict, facts_file: str) -> list[str]:
     sim = s.get("film_simulation")
     mono = sim in f["film_simulations"]["monochrome"]
     drp = s.get("d_range_priority")
+    # exposure compensation is shooting advice, not a camera setting: some pages give none; checked when present
     required = ["film_simulation", "grain_roughness", "color_chrome_effect", "color_chrome_fx_blue",
-                "white_balance", "sharpness", "high_iso_nr", "clarity", "iso", "exposure_compensation"]
+                "white_balance", "sharpness", "high_iso_nr", "clarity", "iso"]
     if not drp or drp == "OFF":   # D RANGE PRIORITY replaces DYNAMIC RANGE and the tone curve
         required += ["dynamic_range", "highlight", "shadow"]
     if not mono:
@@ -242,7 +261,10 @@ def build(name: str, author: str, url: str, sensor: str, raw: dict, facts_file: 
     settings, errs = normalise(raw)
     errs += validate(settings, facts_file)
     r = Recipe(name=name, author=author, source_url=url, sensor=sensor, settings=settings, errors=errs)
-    r.adapted = adapt(settings, sensor) if not errs else None
+    # a page whose COLOR CHROME FX BLUE line tells the sensors apart ('Strong (X-Trans IV), Weak (X-Trans V)',
+    # 'Weak — Strong for X-Trans IV') has done the adaptation itself: normalise kept its X-Trans V value
+    own_v = any(fxw.sensor_from_text(v) for k, v in raw.items() if re.match(r"color chrome (fx|effect) blue", k, re.I))
+    r.adapted = adapt(settings, sensor) if not errs and not own_v else None
     return r
 
 
@@ -263,10 +285,10 @@ def store(conn, r: Recipe, now: float) -> int | None:
     return cur.lastrowid
 
 
-def from_page(html: str, url: str, index_sensor: str, facts_file: str) -> list[Recipe]:
+def from_page(html: str, url: str, index_sensor: str | None, facts_file: str) -> list[Recipe]:
     """Every recipe on a Fuji X Weekly page that suits the X100VI. On a page with an X-Trans V and an X-Trans IV
-    version of the same look, only the X-Trans V one is kept. Pages for older sensors give nothing."""
-    from .parsers import fujixweekly as fxw
+    version of the same look, only the X-Trans V one is kept. Pages for older sensors give nothing. index_sensor is
+    the sensor of the index that lists the page; without one (the feed) the page itself must name its camera."""
     page = fxw.extract(html)
     author = re.sub(r"^by\s*", "", page["author"]).strip() or "Fuji X Weekly"
     page_sensor = fxw.sensor_from_text(page["title"]) or index_sensor

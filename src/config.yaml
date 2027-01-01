@@ -73,7 +73,7 @@ limits:
     domain_cooldown_hours: 24                # after HTTP 429 or 403, or three failures in a row
     link_check_cache_days: 14
     respect_robots_txt: true
-    user_agent: "x100bot/1.0 (personal learning bot, low volume)"
+    user_agent: "recipe-reader/1.0 (personal learning tool, low volume)"   # a generic client name: no project or personal name
   openmeteo:
     max_calls_per_day: 6
   claude:
